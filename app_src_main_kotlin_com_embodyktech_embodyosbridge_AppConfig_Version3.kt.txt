@@ -1,0 +1,21 @@
+package com.embodyktech.embodyosbridge
+
+object AppConfig {
+    // DJI SDK Configuration
+    const val DJI_API_KEY = "83465c385a0e17d26d05b590"
+    
+    // EmbodyOS Backend Configuration
+    const val BASE_BACKEND_URL = "https://fwpzuykjysvwhxwoyguu.supabase.co/functions/v1/"
+    
+    // Telemetry Configuration
+    const val TELEMETRY_SEND_INTERVAL_MS = 3000L
+    const val DEVICE_ID = "dji_drone_001"
+    
+    // API Endpoints
+    const val TELEMETRY_ENDPOINT = "api/telemetry"
+    const val AUTONOMOUS_TASK_ENDPOINT = "api/autonomous-task"
+    const val TASK_STATUS_ENDPOINT = "api/task-status"
+    
+    // Network Configuration
+    const val NETWORK_TIMEOUT_SECONDS = 30L
+}

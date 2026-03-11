@@ -1,0 +1,104 @@
+package com.embodyktech.embodyosbridge
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class DroneTelemetry(
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    val altitude: Double = 0.0,
+    val batteryLevel: Int = 0,
+    val isConnected: Boolean = false,
+    val flightTime: Int = 0,
+    val speed: Double = 0.0,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+class DroneManager(private val context: Context) {
+    
+    companion object {
+        private const val TAG = "DroneManager"
+    }
+    
+    private val _telemetryData = MutableStateFlow(DroneTelemetry())
+    val telemetryData: StateFlow<DroneTelemetry> = _telemetryData.asStateFlow()
+    
+    private val _isConnected = MutableStateFlow(false)
+    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+    
+    private val _errorMessage = MutableStateFlow("")
+    val errorMessage: StateFlow<String> = _errorMessage.asStateFlow()
+    
+    private val _isInitialized = MutableStateFlow(false)
+    val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
+    
+    private var isSDKInitializing = false
+    
+    fun initializeDJISDK() {
+        if (isSDKInitializing || _isInitialized.value) {
+            Log.w(TAG, "SDK already initializing or initialized")
+            return
+        }
+        
+        isSDKInitializing = true
+        Log.d(TAG, "Initializing DJI SDK with key: ${AppConfig.DJI_API_KEY}")
+        
+        // TODO: Integrate actual DJI SDK initialization
+        // For now, mark as initialized
+        _isInitialized.value = true
+        isSDKInitializing = false
+    }
+    
+    fun connectDrone() {
+        if (!_isInitialized.value) {
+            Log.w(TAG, "SDK not initialized yet")
+            _errorMessage.value = "SDK not initialized"
+            return
+        }
+        
+        Log.d(TAG, "Attempting to connect to drone...")
+        _isConnected.value = true
+        _errorMessage.value = ""
+    }
+    
+    fun disconnectDrone() {
+        Log.d(TAG, "Disconnecting from drone...")
+        _isConnected.value = false
+        _errorMessage.value = ""
+    }
+    
+    fun getTelemetry(): DroneTelemetry = _telemetryData.value
+    
+    fun isConnectedNow(): Boolean = _isConnected.value
+    
+    fun fetchLatestTelemetry() {
+        // Mock telemetry
+        val mockTelemetry = DroneTelemetry(
+            latitude = 37.7749,
+            longitude = -122.4194,
+            altitude = 50.0,
+            batteryLevel = 85,
+            isConnected = _isConnected.value,
+            timestamp = System.currentTimeMillis()
+        )
+        _telemetryData.value = mockTelemetry
+    }
+    
+    fun executeAutonomousTask(
+        taskDescription: String,
+        onTaskStarted: () -> Unit,
+        onTaskCompleted: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        Log.d(TAG, "Executing autonomous task: $taskDescription")
+        onTaskStarted()
+        
+        Thread {
+            Thread.sleep(5000) // Simulate 5 second task
+            onTaskCompleted()
+        }.start()
+    }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EmbodyOS Bridge</string>
+    
+    <string name="connection_status_label">Drone Connection</string>
+    <string name="connected">✓ Connected</string>
+    <string name="disconnected">✗ Disconnected</string>
+    <string name="connect_drone_button">Connect Drone</string>
+    
+    <string name="telemetry_label">Live Telemetry</string>
+    <string name="latitude_placeholder">Latitude: --</string>
+    <string name="longitude_placeholder">Longitude: --</string>
+    <string name="altitude_placeholder">Altitude: -- m</string>
+    <string name="battery_placeholder">Battery: --%</string>
+    
+    <string name="autonomous_task_label">Autonomous Tasks</string>
+    <string name="task_hint">e.g., supervise area for 5 minutes</string>
+    <string name="execute_task_button">Execute Task</string>
+    <string name="no_task_running">No task running</string>
+    <string name="progress_placeholder">0%</string>
+    
+    <string name="debug_info_label">System Info</string>
+</resources>

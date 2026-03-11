@@ -1,0 +1,238 @@
+package com.embodyktech.embodyosbridge
+
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+    
+    companion object {
+        private const val TAG = "MainActivity"
+        private val REQUIRED_PERMISSIONS = arrayOf(
+            android.Manifest.permission.INTERNET,
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            android.Manifest.permission.CAMERA,
+            android.Manifest.permission.RECORD_AUDIO
+        )
+    }
+    
+    private lateinit var buttonConnectDrone: Button
+    private lateinit var textConnectionStatus: TextView
+    private lateinit var textLatitude: TextView
+    private lateinit var textLongitude: TextView
+    private lateinit var textAltitude: TextView
+    private lateinit var textBattery: TextView
+    private lateinit var textConnectionState: TextView
+    private lateinit var editTaskDescription: EditText
+    private lateinit var buttonExecuteTask: Button
+    private lateinit var textTaskStatus: TextView
+    private lateinit var progressBarTask: ProgressBar
+    private lateinit var textTaskProgress: TextView
+    private lateinit var textDebugInfo: TextView
+    
+    private lateinit var droneManager: DroneManager
+    private lateinit var telemetryService: TelemetryService
+    
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions.all { it.value }) {
+            Toast.makeText(this, "Permissions granted", Toast.LENGTH_SHORT).show()
+            droneManager.initializeDJISDK()
+        } else {
+            Toast.makeText(this, "Some permissions were denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+    
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        
+        initializeUI()
+        droneManager = DroneManager(this)
+        telemetryService = TelemetryService(droneManager)
+        
+        requestPermissions()
+        setupListeners()
+        setupObservers()
+        displayConfigurationInfo()
+    }
+    
+    private fun initializeUI() {
+        buttonConnectDrone = findViewById(R.id.button_connect_drone)
+        textConnectionStatus = findViewById(R.id.text_connection_status)
+        textLatitude = findViewById(R.id.text_latitude)
+        textLongitude = findViewById(R.id.text_longitude)
+        textAltitude = findViewById(R.id.text_altitude)
+        textBattery = findViewById(R.id.text_battery)
+        textConnectionState = findViewById(R.id.text_connection_state)
+        editTaskDescription = findViewById(R.id.edit_task_description)
+        buttonExecuteTask = findViewById(R.id.button_execute_task)
+        textTaskStatus = findViewById(R.id.text_task_status)
+        progressBarTask = findViewById(R.id.progress_bar_task)
+        textTaskProgress = findViewById(R.id.text_task_progress)
+        textDebugInfo = findViewById(R.id.text_debug_info)
+    }
+    
+    private fun setupListeners() {
+        buttonConnectDrone.setOnClickListener {
+            if (droneManager.isConnectedNow()) {
+                droneManager.disconnectDrone()
+            } else {
+                droneManager.connectDrone()
+            }
+        }
+        
+        buttonExecuteTask.setOnClickListener {
+            executeAutonomousTask()
+        }
+    }
+    
+    private fun setupObservers() {
+        lifecycleScope.launch {
+            droneManager.isConnected.collect { isConnected ->
+                updateConnectionStatusUI(isConnected)
+                buttonConnectDrone.text = if (isConnected) "Disconnect Drone" else "Connect Drone"
+            }
+        }
+        
+        lifecycleScope.launch {
+            droneManager.telemetryData.collect { telemetry ->
+                updateTelemetryUI(telemetry)
+            }
+        }
+        
+        lifecycleScope.launch {
+            droneManager.isInitialized.collect { isInitialized ->
+                if (isInitialized) {
+                    textDebugInfo.text = "SDK Initialized. Ready to connect drone."
+                }
+            }
+        }
+        
+        lifecycleScope.launch {
+            droneManager.errorMessage.collect { error ->
+                if (error.isNotEmpty()) {
+                    textDebugInfo.text = "Error: $error"
+                }
+            }
+        }
+    }
+    
+    private fun executeAutonomousTask() {
+        val taskDescription = editTaskDescription.text.toString().trim()
+        
+        if (taskDescription.isEmpty()) {
+            Toast.makeText(this, "Please enter a task description", Toast.LENGTH_SHORT).show()
+            return
+        }
+        
+        if (!droneManager.isConnectedNow()) {
+            Toast.makeText(this, "Drone not connected", Toast.LENGTH_SHORT).show()
+            return
+        }
+        
+        buttonExecuteTask.isEnabled = false
+        progressBarTask.visibility = ProgressBar.VISIBLE
+        textTaskStatus.text = "Executing: $taskDescription"
+        textTaskProgress.text = "0%"
+        
+        telemetryService.executeAutonomousTask(
+            taskDescription,
+            onTaskStarted = { taskId ->
+                runOnUiThread {
+                    textTaskStatus.text = "Task Started (ID: $taskId)"
+                    Toast.makeText(this, "Task started: $taskId", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onTaskProgress = { progress ->
+                runOnUiThread {
+                    progressBarTask.progress = progress
+                    textTaskProgress.text = "$progress%"
+                }
+            },
+            onTaskCompleted = {
+                runOnUiThread {
+                    progressBarTask.progress = 100
+                    textTaskProgress.text = "100%"
+                    textTaskStatus.text = "Task Completed"
+                    buttonExecuteTask.isEnabled = true
+                    progressBarTask.visibility = ProgressBar.GONE
+                    Toast.makeText(this, "Task completed successfully", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onError = { error ->
+                runOnUiThread {
+                    textTaskStatus.text = "Task Failed: $error"
+                    buttonExecuteTask.isEnabled = true
+                    progressBarTask.visibility = ProgressBar.GONE
+                    Toast.makeText(this, "Task failed: $error", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+    
+    private fun updateConnectionStatusUI(isConnected: Boolean) {
+        val status = if (isConnected) "✓ Connected" else "✗ Disconnected"
+        val color = if (isConnected) android.graphics.Color.GREEN else android.graphics.Color.RED
+        textConnectionStatus.text = status
+        textConnectionStatus.setTextColor(color)
+        textConnectionState.text = if (isConnected) "Connected" else "Disconnected"
+        
+        if (isConnected) {
+            telemetryService.startService(lifecycleScope)
+        } else {
+            telemetryService.stopService()
+        }
+    }
+    
+    private fun updateTelemetryUI(telemetry: DroneTelemetry) {
+        textLatitude.text = "Latitude: %.6f°".format(telemetry.latitude)
+        textLongitude.text = "Longitude: %.6f°".format(telemetry.longitude)
+        textAltitude.text = "Altitude: %.2f m".format(telemetry.altitude)
+        textBattery.text = "Battery: ${telemetry.batteryLevel}%"
+    }
+    
+    private fun displayConfigurationInfo() {
+        val configInfo = buildString {
+            append("EmbodyOS Bridge v1.0.0\n\n")
+            append("Configuration:\n")
+            append("DJI Key: ${if (AppConfig.DJI_API_KEY.isEmpty()) "NOT SET" else "✓ Configured"}\n")
+            append("Backend: ${if (AppConfig.BASE_BACKEND_URL.isEmpty()) "NOT SET" else "✓ Configured"}\n")
+            append("Device ID: ${AppConfig.DEVICE_ID}\n\n")
+            append("Task Examples:\n")
+            append("• 'Supervise area for 5 minutes'\n")
+            append("• 'Record video for 4 minutes'\n")
+            append("• 'Patrol area'\n")
+            append("• 'Photograph area'")
+        }
+        textDebugInfo.text = configInfo
+    }
+    
+    private fun requestPermissions() {
+        val permissionsToRequest = REQUIRED_PERMISSIONS.filter { permission ->
+            ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED
+        }.toTypedArray()
+        
+        if (permissionsToRequest.isNotEmpty()) {
+            permissionLauncher.launch(permissionsToRequest)
+        } else {
+            droneManager.initializeDJISDK()
+        }
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        if (telemetryService.isRunning()) {
+            telemetryService.stopService()
+        }
+        droneManager.disconnectDrone()
+    }
+}

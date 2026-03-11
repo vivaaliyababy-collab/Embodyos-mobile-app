@@ -1,0 +1,177 @@
+package com.embodyktech.embodyosbridge
+
+import android.util.Log
+import com.google.gson.Gson
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import java.util.concurrent.TimeUnit
+
+data class TelemetryRequest(
+    val device_id: String,
+    val latitude: Double,
+    val longitude: Double,
+    val altitude: Double,
+    val battery: Int,
+    val connected: Boolean,
+    val flight_time: Int = 0,
+    val speed: Double = 0.0,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class AutonomousTaskRequest(
+    val device_id: String,
+    val task_description: String,
+    val latitude: Double,
+    val longitude: Double,
+    val altitude: Double,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class AutonomousTaskResponse(
+    val success: Boolean,
+    val message: String = "",
+    val task_id: String = "",
+    val data: TaskData? = null
+)
+
+data class TaskData(
+    val task_id: String,
+    val status: String,
+    val progress: Int = 0
+)
+
+data class TaskStatusResponse(
+    val success: Boolean,
+    val status: String,
+    val progress: Int = 0,
+    val message: String = ""
+)
+
+interface EmbodyOSApiService {
+    @POST("api/telemetry")
+    suspend fun sendTelemetry(@Body telemetry: TelemetryRequest): retrofit2.Response<Map<String, Any>>
+    
+    @POST("api/autonomous-task")
+    suspend fun executeAutonomousTask(@Body task: AutonomousTaskRequest): retrofit2.Response<AutonomousTaskResponse>
+    
+    @GET("api/task-status/{task_id}")
+    suspend fun getTaskStatus(@Path("task_id") taskId: String): retrofit2.Response<TaskStatusResponse>
+}
+
+class ApiClient {
+    
+    companion object {
+        private const val TAG = "ApiClient"
+        
+        @Volatile
+        private var instance: ApiClient? = null
+        
+        fun getInstance(): ApiClient {
+            return instance ?: synchronized(this) {
+                instance ?: ApiClient().also { instance = it }
+            }
+        }
+    }
+    
+    private val apiService: EmbodyOSApiService by lazy {
+        val httpClient = OkHttpClient.Builder()
+            .connectTimeout(AppConfig.NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(AppConfig.NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(AppConfig.NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor(HttpLoggingInterceptor { message ->
+                Log.d(TAG, message)
+            }.apply {
+                level = HttpLoggingInterceptor.Level.BODY
+            })
+            .build()
+        
+        val retrofit = Retrofit.Builder()
+            .baseUrl(AppConfig.BASE_BACKEND_URL)
+            .addConverterFactory(GsonConverterFactory.create(Gson()))
+            .client(httpClient)
+            .build()
+        
+        retrofit.create(EmbodyOSApiService::class.java)
+    }
+    
+    suspend fun sendTelemetry(telemetry: DroneTelemetry): Boolean {
+        return try {
+            val request = TelemetryRequest(
+                device_id = AppConfig.DEVICE_ID,
+                latitude = telemetry.latitude,
+                longitude = telemetry.longitude,
+                altitude = telemetry.altitude,
+                battery = telemetry.batteryLevel,
+                connected = telemetry.isConnected,
+                flight_time = telemetry.flightTime,
+                speed = telemetry.speed
+            )
+            
+            val response = apiService.sendTelemetry(request)
+            
+            if (response.isSuccessful) {
+                Log.d(TAG, "Telemetry sent successfully")
+                true
+            } else {
+                Log.e(TAG, "Failed to send telemetry: ${response.code()}")
+                false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error sending telemetry", e)
+            false
+        }
+    }
+    
+    suspend fun executeAutonomousTask(
+        taskDescription: String,
+        latitude: Double,
+        longitude: Double,
+        altitude: Double
+    ): Pair<Boolean, String> {
+        return try {
+            val taskRequest = AutonomousTaskRequest(
+                device_id = AppConfig.DEVICE_ID,
+                task_description = taskDescription,
+                latitude = latitude,
+                longitude = longitude,
+                altitude = altitude
+            )
+            
+            val response = apiService.executeAutonomousTask(taskRequest)
+            
+            if (response.isSuccessful && response.body() != null) {
+                val taskResponse = response.body()!!
+                Log.d(TAG, "Autonomous task sent: ${taskResponse.task_id}")
+                Pair(true, taskResponse.task_id)
+            } else {
+                Log.e(TAG, "Failed to execute task: ${response.code()}")
+                Pair(false, "Task execution failed")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error executing autonomous task", e)
+            Pair(false, "Error: ${e.message}")
+        }
+    }
+    
+    suspend fun getTaskStatus(taskId: String): TaskStatusResponse? {
+        return try {
+            val response = apiService.getTaskStatus(taskId)
+            
+            if (response.isSuccessful) {
+                response.body()
+            } else {
+                Log.e(TAG, "Failed to get task status: ${response.code()}")
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error getting task status", e)
+            null
+        }
+    }
+}

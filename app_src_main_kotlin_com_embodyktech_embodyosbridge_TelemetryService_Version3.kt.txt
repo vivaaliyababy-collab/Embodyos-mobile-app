@@ -1,0 +1,109 @@
+package com.embodyktech.embodyosbridge
+
+import android.util.Log
+import kotlinx.coroutines.*
+
+class TelemetryService(
+    private val droneManager: DroneManager,
+    private val apiClient: ApiClient = ApiClient.getInstance()
+) {
+    
+    companion object {
+        private const val TAG = "TelemetryService"
+    }
+    
+    private var serviceScope: CoroutineScope? = null
+    private var telemetryJob: Job? = null
+    private var isRunning = false
+    private var currentTaskId: String? = null
+    
+    fun startService(scope: CoroutineScope) {
+        if (isRunning) return
+        
+        Log.d(TAG, "Starting telemetry service")
+        serviceScope = scope
+        isRunning = true
+        
+        telemetryJob = scope.launch {
+            while (isActive && isRunning) {
+                try {
+                    droneManager.fetchLatestTelemetry()
+                    val currentTelemetry = droneManager.getTelemetry()
+                    sendTelemetryToBackend(currentTelemetry)
+                    
+                    delay(AppConfig.TELEMETRY_SEND_INTERVAL_MS)
+                    
+                } catch (e: CancellationException) {
+                    Log.d(TAG, "Service cancelled")
+                    break
+                } catch (e: Exception) {
+                    Log.e(TAG, "Service error", e)
+                    delay(AppConfig.TELEMETRY_SEND_INTERVAL_MS)
+                }
+            }
+        }
+    }
+    
+    fun stopService() {
+        if (!isRunning) return
+        
+        Log.d(TAG, "Stopping telemetry service")
+        isRunning = false
+        telemetryJob?.cancel()
+        telemetryJob = null
+        serviceScope = null
+    }
+    
+    private suspend fun sendTelemetryToBackend(telemetry: DroneTelemetry) {
+        try {
+            val success = apiClient.sendTelemetry(telemetry)
+            if (success) {
+                Log.d(TAG, "Telemetry sent successfully")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error sending telemetry", e)
+        }
+    }
+    
+    fun executeAutonomousTask(
+        taskDescription: String,
+        onTaskStarted: (taskId: String) -> Unit,
+        onTaskProgress: (progress: Int) -> Unit,
+        onTaskCompleted: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        serviceScope?.launch {
+            try {
+                val telemetry = droneManager.getTelemetry()
+                val (success, taskId) = apiClient.executeAutonomousTask(
+                    taskDescription,
+                    telemetry.latitude,
+                    telemetry.longitude,
+                    telemetry.altitude
+                )
+                
+                if (success) {
+                    currentTaskId = taskId
+                    onTaskStarted(taskId)
+                    
+                    droneManager.executeAutonomousTask(
+                        taskDescription,
+                        onTaskStarted = { },
+                        onTaskCompleted = {
+                            currentTaskId = null
+                            onTaskCompleted()
+                        },
+                        onError = onError
+                    )
+                } else {
+                    onError(taskId)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error executing autonomous task", e)
+                onError("Task execution failed: ${e.message}")
+            }
+        }
+    }
+    
+    fun isRunning(): Boolean = isRunning
+}
